@@ -55,7 +55,6 @@ def get_medicine(medicine_id: int) -> dict:
     return _medicine_from_row(row)
 
 def create_medicine(medicine: MedicineCreate) -> dict:
-    from repositories import knowledge as knowledge_repo
     from services.knowledge import risk_report
     report = None
     if medicine.confirmed:
@@ -68,10 +67,13 @@ def create_medicine(medicine: MedicineCreate) -> dict:
         if report['count'] and not medicine.risk_accepted:
             raise HTTPException(409,'请先查看并确认组合用药风险')
     production_date, shelf_life, expiry_date = _resolve_date_fields(medicine.production_date, medicine.shelf_life, medicine.expiry_date)
-    row, = repository.create_medicine_transaction(expiry_date, medicine, production_date, shelf_life)
-    knowledge_repo.confirmation(row['id'],medicine.confirmed,medicine.ingredients)
-    if report:
-        knowledge_repo.save_risk_confirmation(report['member_id'],row['id'],report)
+    row, = repository.create_medicine_transaction(
+        expiry_date,
+        medicine,
+        production_date,
+        shelf_life,
+        report=report,
+    )
     return _medicine_from_row(row)
 
 def update_medicine(medicine_id: int, medicine: MedicineUpdate) -> dict:
@@ -111,15 +113,16 @@ def update_medicine(medicine_id: int, medicine: MedicineUpdate) -> dict:
                 except ValueError as exc:
                     raise HTTPException(422, '有效期必须使用 YYYY-MM-DD 格式') from exc
     row, = repository.update_medicine_transaction(
-        expiry_date, medicine, medicine_id, production_date, shelf_life,
+        expiry_date,
+        medicine,
+        medicine_id,
+        production_date,
+        shelf_life,
         confirmed=bool(report) or (not changed and current['confirmed']),
-        report=report, pause_reminders=changed,
+        report=report,
+        pause_reminders=changed,
+        previous_owner_report=previous_owner_report,
     )
-    if previous_owner_report is not None:
-        from repositories import knowledge as knowledge_repo
-        knowledge_repo.save_risk_confirmation(
-            previous_owner_report['member_id'], medicine_id, previous_owner_report
-        )
     return _medicine_from_row(row)
 
 

@@ -282,10 +282,7 @@ def test_today_rejects_invalid_date_format() -> None:
     assert response.json()["date"] == "2026-11-26"
 
 
-@pytest.mark.xfail(
-    reason="wzy: /api/today 仍按 substr(taken_at,1,10) 取 UTC 日期，本地 0:00-7:59 的记录查不到",
-    strict=False,
-)
+
 def test_today_matches_record_by_local_date() -> None:
     """本地清晨的记录，按本地日期查询今日状态时也应显示已服药。
 
