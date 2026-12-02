@@ -109,7 +109,7 @@ def create_medicine_transaction(
 
     return (row,)
 
-def update_medicine_transaction(expiry_date, medicine, medicine_id, production_date, shelf_life, *, confirmed=False, report=None, pause_reminders=False):
+def update_medicine_transaction(expiry_date, medicine, medicine_id, production_date, shelf_life, *, confirmed=False, report=None, pause_reminders=False, previous_owner_report=None):
     with get_connection() as connection:
         existing = connection.execute('SELECT id FROM medicines WHERE id = ?', (medicine_id,)).fetchone()
         if existing is None:
@@ -122,6 +122,12 @@ def update_medicine_transaction(expiry_date, medicine, medicine_id, production_d
                                (report['member_id'], medicine_id, json.dumps(report, ensure_ascii=False), now()))
         if pause_reminders:
             connection.execute('UPDATE reminders SET is_active = 0 WHERE medicine_id = ?', (medicine_id,))
+        if previous_owner_report is not None:
+            connection.execute(
+                'INSERT INTO risk_confirmations(member_id, medicine_id, report, created_at) VALUES (?, ?, ?, ?)',
+                (previous_owner_report['member_id'], medicine_id,
+                 json.dumps(previous_owner_report, ensure_ascii=False), now()),
+            )
         row = connection.execute('SELECT * FROM medicines WHERE id = ?', (medicine_id,)).fetchone()
     return (row,)
 

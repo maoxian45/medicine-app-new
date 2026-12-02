@@ -55,7 +55,6 @@ def get_medicine(medicine_id: int) -> dict:
     return _medicine_from_row(row)
 
 def create_medicine(medicine: MedicineCreate) -> dict:
-    from repositories import knowledge as knowledge_repo
     from services.knowledge import risk_report
     report = None
     if medicine.confirmed:
@@ -122,12 +121,8 @@ def update_medicine(medicine_id: int, medicine: MedicineUpdate) -> dict:
         confirmed=bool(report) or (not changed and current['confirmed']),
         report=report,
         pause_reminders=changed,
+        previous_owner_report=previous_owner_report,
     )
-    if previous_owner_report is not None:
-        from repositories import knowledge as knowledge_repo
-        knowledge_repo.save_risk_confirmation(
-            previous_owner_report['member_id'], medicine_id, previous_owner_report
-        )
     return _medicine_from_row(row)
 
 
