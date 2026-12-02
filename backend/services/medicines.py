@@ -85,6 +85,7 @@ def update_medicine(medicine_id: int, medicine: MedicineUpdate) -> dict:
         'name', 'owner', 'ingredients', 'dose', 'frequency', 'method', 'spec'
     ))
     report = None
+    previous_owner_report = None
     if changed and (current['confirmed'] or medicine.confirmed or medicine.ingredients):
         if not medicine.confirmed or not all((
             medicine.name.strip(), medicine.owner.strip(), medicine.dose.strip(),
@@ -97,6 +98,11 @@ def update_medicine(medicine_id: int, medicine: MedicineUpdate) -> dict:
         report = risk_report(member['id'], medicine.name, medicine.ingredients, exclude_medicine_id=medicine_id)
         if report['count'] and not medicine.risk_accepted:
             raise HTTPException(409, '请先查看并确认用药风险')
+        # 使用者变更：原成员也要在药品移出其药箱后重新检查并保留依据。
+        if current['owner'] and current['owner'] != medicine.owner:
+            previous_member = next((m for m in list_members() if m['name'] == current['owner']), None)
+            if previous_member is not None:
+                previous_owner_report = risk_report(previous_member['id'], exclude_medicine_id=medicine_id)
     production_date, shelf_life, expiry_date = _resolve_date_fields(medicine.production_date, medicine.shelf_life, medicine.expiry_date)
     if production_date == current['production_date'] and shelf_life == current['shelf_life']:
         expiry_date = current['expiry_date']
@@ -117,6 +123,11 @@ def update_medicine(medicine_id: int, medicine: MedicineUpdate) -> dict:
         report=report,
         pause_reminders=changed,
     )
+    if previous_owner_report is not None:
+        from repositories import knowledge as knowledge_repo
+        knowledge_repo.save_risk_confirmation(
+            previous_owner_report['member_id'], medicine_id, previous_owner_report
+        )
     return _medicine_from_row(row)
 
 

@@ -1,6 +1,7 @@
 """One configurable compatible chat endpoint; never simulates model output."""
 import json
 import os
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 import httpx
@@ -11,6 +12,28 @@ from services.knowledge import search
 
 ENV_PATH=Path(__file__).resolve().parents[1]/'.env'
 DISCLAIMER='回答仅作知识参考，不替代医生或药师，不提供诊断、处方或自行调药建议。'
+SESSION_IDLE_MINUTES=30
+MESSAGE_RETENTION_DAYS=30
+
+
+def _parse_time(value):
+    try:
+        return datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _expire_context(session_id):
+    """超过 30 分钟无操作则新建会话，不复用旧上下文；不改动历史记录。"""
+    history=repo.messages(session_id)
+    if history is None: raise HTTPException(404,'会话不存在')
+    last=repo.session_activity(session_id)
+    parsed=_parse_time(last) if last else None
+    if parsed is not None and parsed.tzinfo is None:
+        parsed=parsed.replace(tzinfo=timezone.utc)
+    if parsed is not None and datetime.now(timezone.utc)-parsed>timedelta(minutes=SESSION_IDLE_MINUTES):
+        return None,[]
+    return session_id,history
 
 
 def config():
@@ -35,13 +58,15 @@ def save_config(value):
 
 
 def chat(request):
+    cutoff=(datetime.now(timezone.utc)-timedelta(days=MESSAGE_RETENTION_DAYS)).isoformat(timespec='seconds')
+    repo.purge_expired_messages(cutoff)
     history=[]
-    if request.session_id is not None:
-        history=repo.messages(request.session_id)
-        if history is None: raise HTTPException(404,'会话不存在')
+    session_id=request.session_id
+    if session_id is not None:
+        session_id,history=_expire_context(session_id)
     question=request.question.strip()
     if not question: raise HTTPException(422,'请输入问题')
-    session_id=request.session_id or repo.new_chat(question)
+    session_id=session_id or repo.new_chat(question)
     if any(word in question for word in ('开处方','诊断我','帮我停药','调整剂量','换成什么药')):
         answer='此问题超出知识辅助范围，请咨询医生或药师。'+DISCLAIMER
         repo.add_exchange(session_id,question,answer,[])

@@ -142,6 +142,19 @@ def add_exchange(session_id, question, answer, sources):
                       (session_id,role,content,json.dumps(refs,ensure_ascii=False),now()))
 
 
+def session_activity(session_id):
+    """会话最后一条消息的时间；空会话返回 None。"""
+    with get_connection() as c:
+        row=c.execute('SELECT MAX(created_at) AS last_at FROM ai_messages WHERE session_id=?',(session_id,)).fetchone()
+    return row['last_at'] if row else None
+
+
+def purge_expired_messages(cutoff):
+    """物理清理超过保留期的历史问答消息。"""
+    with get_connection() as c:
+        c.execute('DELETE FROM ai_messages WHERE created_at < ?',(cutoff,))
+
+
 def confirmation(medicine_id, confirmed, ingredients):
     with get_connection() as c:
         c.execute('INSERT OR REPLACE INTO medicine_confirmations VALUES(?,?,?,?)',
