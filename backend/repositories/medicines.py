@@ -16,10 +16,97 @@ def get_medicine_transaction(medicine_id):
         row = connection.execute('SELECT * FROM medicines WHERE id = ?', (medicine_id,)).fetchone()
     return (row,)
 
-def create_medicine_transaction(expiry_date, medicine, production_date, shelf_life):
+def create_medicine_transaction(
+    expiry_date,
+    medicine,
+    production_date,
+    shelf_life,
+    *,
+    report=None,
+):
     with get_connection() as connection:
-        cursor = connection.execute("\n            INSERT INTO medicines\n                (emoji, name, spec, category, owner, dose, frequency, meal_time,\n                 method, location, production_date, shelf_life, expiry_date,\n                 stock, status, risks, note,\n                 original_text, created_at)\n            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))\n            ", (medicine.emoji, medicine.name, medicine.spec, medicine.category, medicine.owner, medicine.dose, medicine.frequency, medicine.meal_time, medicine.method, medicine.location, production_date, shelf_life, expiry_date, medicine.stock, medicine.status, json.dumps(medicine.risks, ensure_ascii=False), medicine.note, medicine.original_text))
-        row = connection.execute('SELECT * FROM medicines WHERE id = ?', (cursor.lastrowid,)).fetchone()
+        # 1. 保存药品基本信息
+        cursor = connection.execute(
+            """
+            INSERT INTO medicines (
+                emoji, name, spec, category, owner,
+                dose, frequency, meal_time, method,
+                location, production_date, shelf_life,
+                expiry_date, stock, status, risks,
+                note, original_text, created_at
+            )
+            VALUES (
+                ?, ?, ?, ?, ?,
+                ?, ?, ?, ?,
+                ?, ?, ?,
+                ?, ?, ?, ?,
+                ?, ?, datetime('now')
+            )
+            """,
+            (
+                medicine.emoji,
+                medicine.name,
+                medicine.spec,
+                medicine.category,
+                medicine.owner,
+                medicine.dose,
+                medicine.frequency,
+                medicine.meal_time,
+                medicine.method,
+                medicine.location,
+                production_date,
+                shelf_life,
+                expiry_date,
+                medicine.stock,
+                medicine.status,
+                json.dumps(medicine.risks, ensure_ascii=False),
+                medicine.note,
+                medicine.original_text,
+            ),
+        )
+
+        # 2. 取得刚生成的药品编号
+        medicine_id = cursor.lastrowid
+
+        # 3. 保存该药品的核对状态和成分
+        connection.execute(
+            """
+            INSERT INTO medicine_confirmations (
+                medicine_id, confirmed, ingredients, confirmed_at
+            )
+            VALUES (?, ?, ?, ?)
+            """,
+            (
+                medicine_id,
+                int(medicine.confirmed),
+                json.dumps(medicine.ingredients, ensure_ascii=False),
+                now(),
+            ),
+        )
+
+        # 4. 有风险报告时，保存风险确认结果
+        if report is not None:
+            connection.execute(
+                """
+                INSERT INTO risk_confirmations (
+                    member_id, medicine_id, report, created_at
+                )
+                VALUES (?, ?, ?, ?)
+                """,
+                (
+                    report["member_id"],
+                    medicine_id,
+                    json.dumps(report, ensure_ascii=False),
+                    now(),
+                ),
+            )
+
+        # 5. 查询并返回刚保存的药品
+        row = connection.execute(
+            "SELECT * FROM medicines WHERE id = ?",
+            (medicine_id,),
+        ).fetchone()
+
     return (row,)
 
 def update_medicine_transaction(expiry_date, medicine, medicine_id, production_date, shelf_life, *, confirmed=False, report=None, pause_reminders=False):
