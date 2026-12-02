@@ -1,4 +1,5 @@
 """Knowledge publication and deterministic risk reports. Owner: qhy."""
+import re
 from fastapi import HTTPException
 from repositories import knowledge as repo
 from services import members, medicines
@@ -47,6 +48,23 @@ def components(name):
     return set(i for e in exact for i in e['ingredients']) or {name}
 
 
+def _population_targets(member):
+    """从成员档案推导可匹配的四类人群，兼容“老人慢病用药”“4 岁”等自由文本。"""
+    targets={member['role'].strip().casefold()} if member.get('role') else set()
+    profile=' '.join([member.get('role') or '',member.get('age') or '',member.get('status') or ''])
+    for label in ('成人','老人','儿童','照护者'):
+        if label in profile:
+            targets.add(label)
+    age_text=member.get('age') or ''
+    match=re.search(r'(\d+)\s*岁',age_text)
+    if match:
+        years=int(match.group(1))
+        if years<=14: targets.add('儿童')
+        elif years>=60: targets.add('老人')
+        else: targets.add('成人')
+    return targets
+
+
 def risk_report(member_id,candidate_name='',candidate_ingredients=None,*,exclude_medicine_id=None,foods=()):
     member=members.get_member(member_id)
     drugs=[m for m in medicines.list_medicines(member['name']) if m['id']!=exclude_medicine_id and m['status'] not in ('停用','已停用')]
@@ -68,7 +86,7 @@ def risk_report(member_id,candidate_name='',candidate_ingredients=None,*,exclude
                     result.append({**rule,'drugs':[left,right]})
     targets={
         'food_rule': {food.strip().casefold() for food in foods if food.strip()},
-        'population_rule': {member['role'].strip().casefold()},
+        'population_rule': _population_targets(member),
     }
     for rule in published:
         if rule['kind'] not in targets or rule['right'].strip().casefold() not in targets[rule['kind']]:
@@ -82,4 +100,6 @@ def risk_report(member_id,candidate_name='',candidate_ingredients=None,*,exclude
     return {'member_id':member_id,'member_name':member['name'],'items':result,'count':len(result),
             'highest_level':result[0]['level'] if result else ('数据不足' if missing else '暂未发现已收录风险'),
             'message':'暂未发现已收录风险' if not result else '请查看风险依据并咨询医生或药师。',
-            'missing':missing,'population_notes':[{'drug':n,'text':e['special_population']} for n in names for e in search(n) if e['special_population']]}
+            'missing':missing,
+            'population_notes':[{'drug':n,'text':e['special_population']} for n in names for e in search(n) if e['special_population']],
+            'food_notes':[{'drug':n,'text':e['food_notes']} for n in names for e in search(n) if e.get('food_notes')]}
